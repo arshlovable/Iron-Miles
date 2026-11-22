@@ -16,12 +16,20 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_REVENUECAT_ENABLED": "false"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "autoIncrement": true,
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_REVENUECAT_ENABLED": "true",
+        "ONESIGNAL_DISABLE_LOCATION": "true"
+      },
       "android": {
         "buildType": "app-bundle"
       },
@@ -35,6 +43,10 @@
       "android": {
         "serviceAccountKeyPath": "./google-service-account.json",
         "track": "internal"
+      },
+      "ios": {
+        "ascAppId": "6814315997",
+        "appleTeamId": "R3G9Y87B74"
       }
     }
   }

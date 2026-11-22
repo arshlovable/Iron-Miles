@@ -5,10 +5,17 @@
   "scripts": {
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "eas:android:preview": "node ./scripts/eas-android-preview.js",
+    "eas:android:preview:inspect": "node ./scripts/eas-android-preview.js --inspect",
+    "eas:android:production": "node ./scripts/eas-android-production.js",
+    "eas:ios:production": "node ./scripts/eas-ios-production.js",
+    "privacy:generate": "node ./scripts/generate-privacy-pages.mjs",
+    "vercel-build": "node ./scripts/generate-privacy-pages.mjs && npx expo export -p web",
+    "web:deploy": "node ./scripts/deploy-web.mjs"
   },
   "dependencies": {
     "@babel/runtime": "^7.20.6",
@@ -43,6 +50,8 @@
     "react-native-dotenv": "^3.4.11",
     "react-native-gesture-handler": "~2.28.0",
     "react-native-onesignal": "^5.5.8",
+    "react-native-purchases": "^9.15.2",
+    "react-native-purchases-ui": "^9.15.2",
     "react-native-reanimated": "~4.1.1",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0",
