@@ -19,10 +19,13 @@ export type GateResult = {
 };
 
 async function countGeneratedWorkouts(userId: string): Promise<number> {
+  // Trucker Stretches routines reuse generated_workouts rows to track sessions; they are not
+  // "workout generations" and must not consume the free-tier generation limit.
   const { count, error } = await supabase
     .from('generated_workouts')
     .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .or('target_area.is.null,target_area.neq.trucker_stretches');
 
   if (error) {
     if (__DEV__) {

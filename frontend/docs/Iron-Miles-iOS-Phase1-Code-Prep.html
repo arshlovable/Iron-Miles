@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Iron Miles — iOS Phase 1 Code Preparation</title>
+  <style>
+    :root {
+      --text: #1a1a1a;
+      --muted: #555;
+      --border: #ddd;
+      --accent: #b8860b;
+      --bg: #fff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.55;
+      color: var(--text);
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 3rem;
+      background: var(--bg);
+    }
+    h1 { font-size: 1.75rem; margin-top: 0; border-bottom: 3px solid var(--accent); padding-bottom: 0.5rem; }
+    h2 { font-size: 1.25rem; margin-top: 2rem; color: #222; }
+    h3 { font-size: 1.05rem; margin-top: 1.25rem; }
+    p, li { font-size: 15px; }
+    .meta { color: var(--muted); font-size: 14px; margin-bottom: 1.5rem; }
+    .meta strong { color: var(--text); }
+    hr { border: none; border-top: 1px solid var(--border); margin: 1.5rem 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 1rem 0; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.65rem; text-align: left; vertical-align: top; }
+    th { background: #f5f5f5; font-weight: 600; }
+    code { background: #f4f4f4; padding: 0.15em 0.35em; border-radius: 3px; font-size: 0.9em; }
+    pre { background: #f8f8f8; border: 1px solid var(--border); padding: 1rem; overflow-x: auto; font-size: 13px; border-radius: 4px; }
+    ul { padding-left: 1.25rem; }
+    a { color: #0a5; }
+    @media print {
+      body { padding: 0.5in; max-width: none; }
+      h2 { page-break-after: avoid; }
+      table, pre { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+<h1>Iron Miles — iOS Phase 1 Code Preparation</h1>
+
+<p class="meta">
+  <strong>Date:</strong> 21 September 2026<br />
+  <strong>Scope:</strong> Code and Expo/EAS config only. No iOS EAS build was run.<br />
+  <strong>Constraint:</strong> Android production (Play billing, package ID, OneSignal, AAB flow) must remain unchanged.
+</p>
+
+<p>This document records what was implemented for App Store <em>code-side</em> readiness, what was intentionally not changed, and which external credentials you still need to obtain.</p>
+
+<hr />
+
+<h2>Purpose</h2>
+<p>Prepare the existing Expo/React Native app (<code>com.ironmiles.app</code>) for a future iOS production build without:</p>
+<ul>
+  <li>Breaking Android RevenueCat / Google Play</li>
+  <li>Inventing Apple, RevenueCat, OneSignal, or App Store Connect credentials</li>
+  <li>Submitting or building an IPA yet</li>
+</ul>
+
+<hr />
+
+<h2>Bundle identity (unchanged)</h2>
+<table>
+  <tr><th>Field</th><th>Value</th></tr>
+  <tr><td>iOS bundle identifier</td><td><code>com.ironmiles.app</code></td></tr>
+  <tr><td>Android package</td><td><code>com.ironmiles.app</code></td></tr>
+  <tr><td>App version</td><td><code>1.0.0</code></td></tr>
+  <tr><td>iOS buildNumber</td><td><code>1</code> (EAS production autoIncrement bumps on first iOS build)</td></tr>
+  <tr><td>Android versionCode</td><td><code>9</code></td></tr>
+  <tr><td>EAS project ID</td><td><code>88c1170d-fc1a-4080-898f-2cf1980f0ec0</code></td></tr>
+  <tr><td>URL scheme</td><td><code>ironmiles</code></td></tr>
+</table>
+
+<hr />
+
+<h2>A. Files modified</h2>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>frontend/app.json</code></td><td>Added <code>ios.infoPlist.ITSAppUsesNonExemptEncryption: false</code>. Left <code>aps-environment</code> default as <code>development</code>.</td></tr>
+  <tr><td><code>frontend/app.config.js</code></td><td>On EAS profile <code>production</code>: <code>aps-environment</code> → <code>production</code>, OneSignal plugin <code>mode</code> → <code>production</code>.</td></tr>
+  <tr><td><code>frontend/scripts/eas-ios-production.js</code></td><td><strong>New.</strong> Runs <code>eas build --profile production --platform ios --non-interactive</code>. Does not submit.</td></tr>
+  <tr><td><code>frontend/package.json</code></td><td>Added script <code>eas:ios:production</code>. Android scripts unchanged.</td></tr>
+  <tr><td><code>frontend/.env.example</code></td><td>Documented empty <code>EXPO_PUBLIC_REVENUECAT_IOS_API_KEY</code>.</td></tr>
+  <tr><td><code>frontend/src/lib/revenueCat.ts</code></td><td>Platform-specific SDK keys; iOS fails closed; <code>restoreIronMilesPurchases()</code>.</td></tr>
+  <tr><td><code>frontend/src/lib/proAccess.ts</code></td><td>Android preview (RC off) still ungated. iOS no longer auto-grants Pro.</td></tr>
+  <tr><td><code>frontend/src/lib/premiumGates.ts</code></td><td>Removed iOS unlimited-Pro bypass.</td></tr>
+  <tr><td><code>frontend/src/lib/useRevenueCat.ts</code></td><td>Comment: init on Android and iOS when enabled.</td></tr>
+  <tr><td><code>frontend/app/settings.tsx</code></td><td>iOS-only Restore Purchases row.</td></tr>
+</table>
+<p><strong>Not modified:</strong> <code>frontend/eas.json</code> (no fake Apple submit IDs).</p>
+
+<hr />
+
+<h2>B. What the code now does</h2>
+
+<h3>Export compliance</h3>
+<p><code>ITSAppUsesNonExemptEncryption</code> is <code>false</code>. Revisit if you add encryption beyond HTTPS/TLS and standard SDK crypto.</p>
+
+<h3>Push entitlement</h3>
+<table>
+  <tr><th>Build</th><th>aps-environment</th><th>OneSignal plugin mode</th></tr>
+  <tr><td>Local / preview</td><td>development</td><td>development</td></tr>
+  <tr><td>EAS production</td><td>production</td><td>production</td></tr>
+</table>
+
+<h3>RevenueCat</h3>
+<table>
+  <tr><th>Platform</th><th>Key env</th><th>RC flag off</th><th>Flag on, key missing</th></tr>
+  <tr><td>Android</td><td><code>EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY</code></td><td>Ungated (preview)</td><td>Not Pro</td></tr>
+  <tr><td>iOS</td><td><code>EXPO_PUBLIC_REVENUECAT_IOS_API_KEY</code></td><td>Not Pro</td><td>Not Pro (fail closed)</td></tr>
+  <tr><td>Web</td><td>none</td><td>RC not initialized</td><td>RC not initialized</td></tr>
+</table>
+<p>Entitlement: <code>iron_miles_pro</code>. Release builds ignore <code>test_</code> keys.</p>
+
+<h3>Restore Purchases</h3>
+<ul>
+  <li><code>restoreIronMilesPurchases()</code> in <code>revenueCat.ts</code></li>
+  <li>Settings → Support → Restore Purchases (iOS only)</li>
+</ul>
+
+<h3>Legal / support URLs</h3>
+<ul>
+  <li>Privacy: <a href="https://ironmiles.app/privacypolicy">https://ironmiles.app/privacypolicy</a></li>
+  <li>Support: <a href="https://ironmiles.app/support">https://ironmiles.app/support</a></li>
+  <li>RevenueCat paywall footer links: set in RevenueCat dashboard</li>
+</ul>
+
+<h3>Supabase</h3>
+<p>No auth code changes. Email confirmation assumed disabled. If enabled later: redirect URL, native <code>emailRedirectTo</code>, Linking handler — not done in Phase 1.</p>
+
+<hr />
+
+<h2>C. How to run an iOS production build (later)</h2>
+<pre>cd frontend
+npm run eas:ios:production</pre>
+<p>Build only — does not submit.</p>
+<pre>cd frontend
+npx eas-cli submit --platform ios --profile production</pre>
+<p>(Add <code>ios</code> block to <code>eas.json</code> submit after ASC IDs exist.)</p>
+
+<hr />
+
+<h2>D. Validation that was run</h2>
+<table>
+  <tr><th>Check</th><th>Result</th></tr>
+  <tr><td>Expo config resolve</td><td>OK — bundle ID, encryption false, production APNs on production profile</td></tr>
+  <tr><td>Android identity</td><td>Unchanged — package, versionCode 9</td></tr>
+  <tr><td>TypeScript</td><td>Pre-existing <code>movement_type</code> error only; no new Phase 1 errors</td></tr>
+  <tr><td>Icon</td><td>1024×1024 RGBA; all pixels opaque — may need RGB export for App Store</td></tr>
+  <tr><td>EAS iOS build</td><td>Not run</td></tr>
+</table>
+
+<hr />
+
+<h2>E. RevenueCat — external setup</h2>
+<p>EAS production: set <code>EXPO_PUBLIC_REVENUECAT_IOS_API_KEY</code> (<code>appl_...</code>, not committed).</p>
+<ol>
+  <li>RevenueCat iOS app, bundle <code>com.ironmiles.app</code></li>
+  <li>App Store Server API / IAP key in RevenueCat</li>
+  <li>Products → entitlement <code>iron_miles_pro</code> + current Offering</li>
+  <li>Paywall template Privacy/Terms URLs</li>
+  <li>App Store Connect: agreement, subscriptions, sandbox testers</li>
+</ol>
+<p>Without iOS key + products: iOS will not grant Pro, free-tier limits apply, paywall may skip if no packages.</p>
+
+<hr />
+
+<h2>F. OneSignal / APNs — external setup</h2>
+<ul>
+  <li>Apple: App ID push enabled, APNs .p8, app group <code>group.com.ironmiles.app.onesignal</code></li>
+  <li>OneSignal: iOS enabled, p8 uploaded, bundle <code>com.ironmiles.app</code></li>
+  <li>EAS: provisioning for NSE <code>com.ironmiles.app.OneSignalNotificationServiceExtension</code></li>
+</ul>
+
+<hr />
+
+<h2>G. Apple / EAS credentials</h2>
+<table>
+  <tr><th>Credential</th><th>Source</th></tr>
+  <tr><td>Apple ID (ASC email)</td><td>App Store Connect user</td></tr>
+  <tr><td>Team ID</td><td>developer.apple.com → Membership</td></tr>
+  <tr><td>ascAppId</td><td>App Store Connect → App Information</td></tr>
+  <tr><td>ASC API key (.p8)</td><td>Users and Access → Integrations</td></tr>
+  <tr><td>Distribution cert + profile</td><td><code>eas credentials --platform ios</code></td></tr>
+</table>
+
+<hr />
+
+<h2>H. Blockers before first iOS EAS build</h2>
+<ol>
+  <li>Apple Developer team + App ID</li>
+  <li>EAS iOS credentials</li>
+  <li>First iOS build fails until 1–2 exist</li>
+  <li>Push delivery needs OneSignal APNs config</li>
+  <li>Paid iOS: RevenueCat iOS key + App Store products</li>
+  <li>Optional: icon without alpha channel</li>
+</ol>
+
+<hr />
+
+<h2>I. What was explicitly not done</h2>
+<ul>
+  <li>No iOS EAS build/submit</li>
+  <li>No fake credentials or product IDs</li>
+  <li>No Android behavior change</li>
+  <li>No paywall redesign, Supabase deep links, icon swap, Sign in with Apple</li>
+</ul>
+
+<hr />
+
+<h2>Quick command reference</h2>
+<pre>cd frontend
+npx expo config --type public
+
+npm run eas:ios:production    # future iOS IPA
+npm run eas:android:production # unchanged Android AAB</pre>
+
+<p class="meta" style="margin-top: 2rem;">Iron Miles · iOS Phase 1 · Generated from project docs</p>
+
+</body>
+</html>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, router } from 'expo-router';
 import WorkoutInProgress, { WorkoutExerciseItem } from '../src/components/WorkoutInProgress';
+import { enrichExerciseWithSmartRest } from '../src/lib/buildWorkoutExerciseRest';
 import { supabase } from '../src/lib/supabase';
 
 function inferMovementType(rawReps: unknown): 'reps' | 'time' {
@@ -10,16 +11,6 @@ function inferMovementType(rawReps: unknown): 'reps' | 'time' {
   // Fallback heuristic for numeric durations like "30"
   if (/^\d+$/.test(raw) && Number(raw) >= 20) return 'time';
   return 'reps';
-}
-
-// Mirrors restSecondsForStyle in the edge function.
-// Used for the DB reload path where rest_seconds is not persisted.
-function computeRestSeconds(style: string, difficulty: string): number {
-  const s = (style ?? '').toLowerCase().trim();
-  const d = (difficulty ?? 'medium').toLowerCase().trim();
-  if (s === 'burn') return d === 'easy' ? 15 : d === 'hard' ? 30 : 20;
-  if (s === 'mobility') return 0;
-  return d === 'hard' ? 45 : 60;
 }
 
 export default function WorkoutInProgressRoute() {
@@ -33,8 +24,12 @@ export default function WorkoutInProgressRoute() {
     difficultyLevel: string;
   }>();
 
+  const routeStyle = (workoutStyle as string) ?? 'strength';
+  const routeDiff = (difficultyLevel as string) ?? 'medium';
   const parsedExercises: WorkoutExerciseItem[] = exercises
-    ? JSON.parse(exercises as string)
+    ? JSON.parse(exercises as string).map((ex: WorkoutExerciseItem) =>
+        enrichExerciseWithSmartRest(ex, routeStyle, routeDiff),
+      )
     : [];
   const [workoutExercises, setWorkoutExercises] = useState<WorkoutExerciseItem[]>(parsedExercises);
   const [resolvedWorkoutTitle, setResolvedWorkoutTitle] = useState((workoutTitle as string) ?? 'Workout');
@@ -119,26 +114,33 @@ export default function WorkoutInProgressRoute() {
           return;
         }
 
+        const style = (workoutStyle as string) ?? 'strength';
+        const diff = (difficultyLevel as string) ?? 'medium';
         const dbExercises: WorkoutExerciseItem[] = joinedRows.map((row: any) => {
           const ex = row.exercises ?? {};
           const repsValue = String(row.reps_assigned ?? ex.reps_default ?? 10);
-          return {
-            exercise_id: ex.id ?? undefined,
-            name: ex.name ?? 'Exercise',
-            sets: Number(row.sets_assigned ?? ex.sets_default ?? 3),
-            reps: parseInt(repsValue, 10) || 10,
-            sets_assigned: row.sets_assigned ?? ex.sets_default ?? 3,
-            reps_assigned: row.reps_assigned ?? ex.reps_default ?? 10,
-            instruction_text: row.instruction_override ?? ex.instruction_text ?? '',
-            video_url: ex.video_url ?? '',
-            thumbnail_url: ex.thumbnail_url ?? '',
-            equipment_type: ex.equipment_type ?? undefined,
-            target_muscle: ex.target_muscle ?? undefined,
-            movement_type: inferMovementType(repsValue),
-            repsRaw: repsValue,
-            rest: computeRestSeconds(workoutStyle as string ?? 'strength', difficultyLevel as string ?? 'medium'),
-            equipmentTag: ex.equipment_type ?? undefined,
-          };
+          return enrichExerciseWithSmartRest(
+            {
+              exercise_id: ex.id ?? undefined,
+              name: ex.name ?? 'Exercise',
+              sets: Number(row.sets_assigned ?? ex.sets_default ?? 3),
+              reps: parseInt(repsValue, 10) || 10,
+              sets_assigned: row.sets_assigned ?? ex.sets_default ?? 3,
+              reps_assigned: row.reps_assigned ?? ex.reps_default ?? 10,
+              instruction_text: row.instruction_override ?? ex.instruction_text ?? '',
+              video_url: ex.video_url ?? '',
+              thumbnail_url: ex.thumbnail_url ?? '',
+              equipment_type: ex.equipment_type ?? undefined,
+              target_muscle: ex.target_muscle ?? undefined,
+              category: ex.category ?? undefined,
+              movement_type: inferMovementType(repsValue),
+              repsRaw: repsValue,
+              rest: 60,
+              equipmentTag: ex.equipment_type ?? undefined,
+            },
+            style,
+            diff,
+          );
         });
 
         console.log('[WIP] number of exercises loaded:', dbExercises.length);
@@ -183,7 +185,12 @@ export default function WorkoutInProgressRoute() {
     };
   }, []);
 
+  // Guard: complete-workout-session is not idempotent, so never invoke it twice for one run.
+  const completingRef = useRef(false);
+
   const handleComplete = async () => {
+    if (completingRef.current) return;
+    completingRef.current = true;
     if (timerRef.current) clearInterval(timerRef.current);
 
     // Complete tracked session via Edge Function if we have a session id.
@@ -259,7 +266,8 @@ export default function WorkoutInProgressRoute() {
     <WorkoutInProgress
       exercises={workoutExercises}
       workoutTitle={resolvedWorkoutTitle}
-      workoutStyle={(workoutStyle as string) ?? 'strength'}
+      workoutStyle={routeStyle}
+      difficultyLevel={routeDiff}
       onComplete={handleComplete}
       onExit={handleExit}
       onViewDetails={handleViewDetails}

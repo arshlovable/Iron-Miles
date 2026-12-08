@@ -536,7 +536,7 @@ function LifetimeHeroSection({ lifetimeMiles, headlightsOn }: { lifetimeMiles: n
                 style={StyleSheet.absoluteFillObject}
                 pointerEvents="none"
               />
-              <Text style={styles.gaugeSignalLabel}>TODAY'S SIGNAL</Text>
+              <Text style={styles.gaugeSignalLabel}>{"TODAY'S SIGNAL"}</Text>
               <View style={styles.gaugeSignalRule} />
               <Text style={styles.gaugeSignalQuote}>{dailyQuote}</Text>
               <View style={styles.gaugeSignalRule} />
@@ -1032,14 +1032,25 @@ export default function DashboardScreen() {
     if (generateNavResetTimeoutRef.current) clearTimeout(generateNavResetTimeoutRef.current);
     generateNavTimeoutRef.current = setTimeout(() => {
       generateNavTimeoutRef.current = null;
-      router.push('/generate-workout');
-      generateNavResetTimeoutRef.current = setTimeout(() => {
-        generateNavResetTimeoutRef.current = null;
-        generateNavPendingRef.current = false;
-        setGenerateWorkoutNavPending(false);
-      }, GENERATE_WORKOUT_RESET_AFTER_NAV_MS);
+      void (async () => {
+        const { navigateToGenerateWorkoutIfAllowed } = await import('../../src/lib/premiumGates');
+        const opened = await navigateToGenerateWorkoutIfAllowed(router, user?.id);
+        generateNavResetTimeoutRef.current = setTimeout(() => {
+          generateNavResetTimeoutRef.current = null;
+          generateNavPendingRef.current = false;
+          setGenerateWorkoutNavPending(false);
+        }, GENERATE_WORKOUT_RESET_AFTER_NAV_MS);
+        if (!opened) {
+          generateNavPendingRef.current = false;
+          setGenerateWorkoutNavPending(false);
+          if (generateNavResetTimeoutRef.current) {
+            clearTimeout(generateNavResetTimeoutRef.current);
+            generateNavResetTimeoutRef.current = null;
+          }
+        }
+      })();
     }, GENERATE_WORKOUT_NAV_DELAY_MS);
-  }, [router]);
+  }, [router, user?.id]);
 
   const onHammerDownPress = useCallback(async () => {
     if (!lastWorkoutReplay || lastWorkoutReplay.exercises.length === 0) return;
@@ -1184,9 +1195,11 @@ export default function DashboardScreen() {
         (a, b) => Number(a?.exercise_order ?? 999) - Number(b?.exercise_order ?? 999)
       );
       const replayExercises: ReplayExerciseItem[] = latestWorkoutExerciseRows
-        .map((row) => {
+        .map((row): ReplayExerciseItem => {
           const ex = row?.exercises ?? {};
           const repsValue = String(row?.reps_assigned ?? ex?.reps_default ?? 10);
+          const movementType: 'reps' | 'time' =
+            ex?.movement_type === 'time' ? 'time' : 'reps';
           return {
             exercise_id: ex?.id ?? '',
             name: ex?.name ?? 'Exercise',
@@ -1199,7 +1212,7 @@ export default function DashboardScreen() {
             thumbnail_url: ex?.thumbnail_url ?? '',
             equipment_type: ex?.equipment_type ?? undefined,
             target_muscle: ex?.target_muscle ?? undefined,
-            movement_type: ex?.movement_type === 'time' ? 'time' : 'reps',
+            movement_type: movementType,
             repsRaw: repsValue,
             rest: 30,
             equipmentTag: ex?.equipment_type ?? undefined,

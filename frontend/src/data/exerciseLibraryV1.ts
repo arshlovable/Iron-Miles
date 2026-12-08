@@ -1,11 +1,11 @@
 /**
  * Iron Miles v1 Active Exercise Registry
  *
- * 56 exercises — each backed by a recorded demo video in
- * frontend/assets/exercise-videos/
+ * 56 exercises — each backed by a recorded demo on Supabase Storage
+ * (public.exercises.video_url). Local MP4s remain under
+ * frontend/assets/exercise-videos/ as a backup and are not bundled.
  *
  * This file is the single source of truth for the v1 active library.
- * The exerciseVideoMap.ts maps each slug to its local require() asset.
  */
 
 export type ExerciseCategory = 'upper_body' | 'lower_body' | 'core' | 'mobility';

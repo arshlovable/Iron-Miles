@@ -39,7 +39,7 @@ export default function MissionScreen() {
         <OnboardingEmblem name="road-variant" size="md" accent style={s.heroEmblem} />
 
         <Text style={s.title}>
-          The road shouldn't cost you your health.
+          {"The road shouldn't cost you your health."}
         </Text>
 
         <View style={s.divider} />

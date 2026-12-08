@@ -55,7 +55,7 @@ export default function WelcomeScreen() {
         </View>
 
         <View style={s.bottomSection}>
-          <Text style={s.promptText}>Let's build your road profile.</Text>
+          <Text style={s.promptText}>{"Let's build your road profile."}</Text>
           <TouchableOpacity
             onPress={() => router.push('/(onboarding)/goal')}
             activeOpacity={0.85}

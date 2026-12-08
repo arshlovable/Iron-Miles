@@ -100,7 +100,7 @@ export default function SummaryScreen() {
 
         <Text style={s.title}>Your Road Profile</Text>
         <Text style={s.subtitle}>
-          Here's what we built for you. Create your account to save it.
+          {"Here's what we built for you. Create your account to save it."}
         </Text>
 
         <View style={s.card}>

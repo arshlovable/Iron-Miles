@@ -335,7 +335,16 @@ export default function WorkoutLogScreen() {
         subtitle="Track your miles of discipline"
         testID="workout-log-back"
         rightAction={
-          <Pressable onPress={() => router.push('/generate-workout')} style={s.addBtn} accessibilityLabel="Add workout">
+          <Pressable
+            onPress={() => {
+              void (async () => {
+                const { navigateToGenerateWorkoutIfAllowed } = await import('../src/lib/premiumGates');
+                await navigateToGenerateWorkoutIfAllowed(router, user?.id);
+              })();
+            }}
+            style={s.addBtn}
+            accessibilityLabel="Add workout"
+          >
             <Text style={s.addBtnText}>+ Add</Text>
           </Pressable>
         }

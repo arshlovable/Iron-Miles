@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:164671357093:android:df76adacecc93f6ba78d4c",
+        "android_client_info": {
+          "package_name": "com.ironmiles.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA03Mqt5wSzSxiRglQrP-wA_enoEbaWiaY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:164671357093:android:de303e1fbb9a2841a78d4c",
         "android_client_info": {
           "package_name": "com.ironmiless.app"

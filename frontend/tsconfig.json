@@ -13,5 +13,13 @@
     "**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".metro-cache",
+    "inspect-output",
+    "inspect-output-v2",
+    "inspect-output-v3",
+    "inspect-output-v4"
   ]
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -22,7 +22,7 @@ export type ExerciseInstructions = {
 
 export type ExerciseDetailProps = {
   exerciseName: string;
-  /** Local bundled video asset from require() — takes priority over videoUrl */
+  /** Local bundled video asset from require() — used when videoUrl is missing or fails */
   localVideoAsset?: number | null;
   videoUrl?: string;
   thumbnailUrl?: string;
@@ -98,12 +98,38 @@ export default function ExerciseDetail({
 }: ExerciseDetailProps) {
   const insets = useSafeAreaInsets();
   const videoRef = useRef<Video>(null);
+  const [remoteFailed, setRemoteFailed] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+
+  const remoteUri = typeof videoUrl === 'string' ? videoUrl.trim() : '';
+  const useRemote = remoteUri.length > 0 && !remoteFailed;
+  const useLocal = localVideoAsset != null && !localFailed;
+
+  useEffect(() => {
+    setRemoteFailed(false);
+    setLocalFailed(false);
+  }, [remoteUri, exerciseName, localVideoAsset]);
 
   useEffect(() => {
     return () => {
       void videoRef.current?.stopAsync();
     };
   }, []);
+
+  const handleRemoteError = (error: string) => {
+    if (__DEV__) {
+      console.warn('[ExerciseDetail] remote video failed:', error);
+    }
+    setRemoteFailed(true);
+  };
+
+  const handleLocalError = (error: string) => {
+    if (__DEV__) {
+      console.warn('[ExerciseDetail] local video failed:', error);
+    }
+    setLocalFailed(true);
+  };
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
@@ -123,24 +149,32 @@ export default function ExerciseDetail({
         <Text style={s.titleTop}>{exerciseName}</Text>
 
         <View style={s.videoCard}>
-          {localVideoAsset != null ? (
+          {useRemote ? (
             <Video
+              key={`remote:${remoteUri}`}
+              ref={videoRef}
+              source={{ uri: remoteUri }}
+              style={s.videoImage}
+              resizeMode={ResizeMode.CONTAIN}
+              shouldPlay
+              isLooping={false}
+              isMuted={isMuted}
+              useNativeControls
+              onError={handleRemoteError}
+            />
+          ) : useLocal ? (
+            <Video
+              key={`local:${localVideoAsset}`}
               ref={videoRef}
               source={localVideoAsset}
               style={s.videoImage}
               resizeMode={ResizeMode.CONTAIN}
               shouldPlay
               isLooping={false}
-              isMuted={false}
+              isMuted={isMuted}
               useNativeControls
+              onError={handleLocalError}
             />
-          ) : videoUrl ? (
-            <>
-              <Image source={{ uri: videoUrl }} style={s.videoImage} resizeMode="cover" />
-              <TouchableOpacity style={s.playBtn} onPress={onStart} activeOpacity={0.8}>
-                <MaterialCommunityIcons name="play" size={40} color={C.white} />
-              </TouchableOpacity>
-            </>
           ) : (
             <View style={s.videoPlaceholder}>
               {thumbnailUrl ? (
@@ -152,6 +186,21 @@ export default function ExerciseDetail({
               </View>
             </View>
           )}
+          {useRemote || useLocal ? (
+            <TouchableOpacity
+              style={s.muteBtn}
+              onPress={() => setIsMuted((current) => !current)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+            >
+              <MaterialCommunityIcons
+                name={isMuted ? 'volume-off' : 'volume-high'}
+                size={20}
+                color={C.white}
+              />
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <ExerciseCrewRow />
@@ -256,6 +305,18 @@ const s = StyleSheet.create({
   videoImage: {
     width: '100%',
     height: '100%',
+  },
+  muteBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   playBtn: {
     position: 'absolute',

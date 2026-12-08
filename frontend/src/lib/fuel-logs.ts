@@ -6,6 +6,9 @@ export const SNACK_BONUS_PER = 0.1;
 /** Snack contribution to numeric meal-equivalent count (e.g. 1.5 / 4). */
 export const SNACK_MEAL_EQUIVALENT = 0.5;
 
+/** Iron Miles bonus when the daily fuel gauge reaches DAILY_MEAL_TARGET (awarded server-side, once per day). */
+export const FUEL_DAILY_MILE_BONUS = 25;
+
 export type FuelLogType = 'meal' | 'snack';
 
 /** One fuel log row with optional joined `foods` fields (name, calories). */
@@ -97,7 +100,7 @@ export function formatLogTime(iso: string): string {
   }
 }
 
-export function countMealsAndSnacks(logs: FuelLogRow[]) {
+export function countMealsAndSnacks(logs: Pick<FuelLogRow, 'log_type'>[]) {
   let meals = 0;
   let snacks = 0;
   for (const row of logs) {
@@ -248,6 +251,42 @@ export async function fetchTodayFuelLogs(userId: string): Promise<{ data: FuelLo
   }
 }
 
+/**
+ * Lightweight history for Fuel Rhythm: id/created_at/log_type only (no food join),
+ * for local days in [start, endExclusive). Today is taken from the live gauge logs instead.
+ */
+export async function fetchFuelLogsInRange(
+  userId: string,
+  start: Date,
+  endExclusive: Date,
+): Promise<{ data: { id: string; created_at: string; log_type: FuelLogType }[]; error: Error | null }> {
+  try {
+    const { data, error } = await supabase
+      .from('fuel_logs')
+      .select('id, created_at, log_type')
+      .eq('user_id', userId)
+      .gte('created_at', start.toISOString())
+      .lt('created_at', endExclusive.toISOString())
+      .order('created_at', { ascending: true })
+      .limit(1000);
+
+    if (error) {
+      console.error('[fuel_logs] fetchFuelLogsInRange Supabase error:', error);
+      return { data: [], error: new Error(error.message) };
+    }
+    const rows = (data ?? []).map((r) => ({
+      id: String((r as Record<string, unknown>).id ?? ''),
+      created_at: String((r as Record<string, unknown>).created_at ?? ''),
+      log_type: ((r as Record<string, unknown>).log_type === 'snack' ? 'snack' : 'meal') as FuelLogType,
+    }));
+    return { data: rows, error: null };
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    console.error('[fuel_logs] fetchFuelLogsInRange exception:', e);
+    return { data: [], error: err };
+  }
+}
+
 export async function deleteFuelLog(logId: string): Promise<{ error: Error | null }> {
   try {
     const { error } = await supabase.from('fuel_logs').delete().eq('id', logId);
@@ -291,5 +330,40 @@ export async function insertFuelLog(
     const err = e instanceof Error ? e : new Error(String(e));
     console.error('[fuel_logs] insertFuelLog exception:', e);
     return { data: null, error: err };
+  }
+}
+
+/**
+ * Asks the server to grant the daily fuel bonus if today's gauge has reached 4.
+ * Safe to call repeatedly; failures never block logging.
+ */
+export async function claimFuelDailyMiles(): Promise<{
+  awarded: boolean;
+  miles: number;
+  reason?: string;
+}> {
+  try {
+    const { start, end } = getTodayLocalDayBounds();
+    const { data, error } = await supabase.rpc('award_fuel_daily_miles', {
+      p_day_start: start.toISOString(),
+      p_day_end: end.toISOString(),
+    });
+    if (error) {
+      console.warn('[fuel_logs] claimFuelDailyMiles:', error.message);
+      return { awarded: false, miles: 0, reason: error.message };
+    }
+    const row = data as { awarded?: boolean; miles?: number; reason?: string } | null;
+    const result = {
+      awarded: row?.awarded === true,
+      miles: Number(row?.miles ?? 0),
+      reason: typeof row?.reason === 'string' ? row.reason : undefined,
+    };
+    if (__DEV__ && !result.awarded) {
+      console.log('[fuel_logs] claimFuelDailyMiles not awarded:', result.reason ?? 'unknown');
+    }
+    return result;
+  } catch (e) {
+    console.warn('[fuel_logs] claimFuelDailyMiles exception:', e);
+    return { awarded: false, miles: 0, reason: 'exception' };
   }
 }

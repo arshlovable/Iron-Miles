@@ -17,6 +17,9 @@ import {
   isGeneratedWorkoutSaved,
   saveGeneratedWorkoutSnapshot,
 } from '../src/lib/saved-workouts';
+import { enrichExerciseWithSmartRest } from '../src/lib/buildWorkoutExerciseRest';
+import { computeSmartRestDuration } from '../src/lib/smartRestDuration';
+import type { WorkoutExerciseItem } from '../src/components/WorkoutInProgress';
 import { useAuth } from '../src/context/AuthContext';
 import { PrimaryCtaPressable } from '../src/components/PrimaryCtaPressable';
 
@@ -877,7 +880,6 @@ export default function GenerateWorkoutScreen() {
     setSaveRunsUi('saving');
     setSaveRunsError(null);
     const diff = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
-    const rest = computeRestSecondsForSnapshot(generatedWorkout.workout_style, diff);
     const equipmentList = isCoreBackReliefFastLane
       ? ['bodyweight']
       : equipment.length > 0
@@ -890,7 +892,11 @@ export default function GenerateWorkoutScreen() {
         order_index: ex.order ?? i + 1,
         sets: parseInt(String(ex.sets), 10) || 3,
         reps: String(ex.reps_assigned ?? ex.reps ?? '10'),
-        rest_seconds: rest,
+        rest_seconds: computeSmartRestDuration({
+          workoutStyle: generatedWorkout.workout_style,
+          difficultyLevel: diff,
+          exercise_id: String(ex.exercise_id ?? ''),
+        }).seconds,
         instruction_override: ex.instruction ?? ex.instruction_text ?? null,
       }))
       .filter((l) => l.exercise_id);
@@ -921,15 +927,27 @@ export default function GenerateWorkoutScreen() {
   const generateWorkout = async () => {
     try {
       setError(null);
+      const requestUserId = user?.id;
+      if (!requestUserId) {
+        throw new Error('Sign in is required to generate a workout.');
+      }
+
+      const { ensureWorkoutGenerateAllowed } = await import('../src/lib/premiumGates');
+      const allowed = await ensureWorkoutGenerateAllowed(requestUserId);
+      if (!allowed) {
+        if (skipsIntensityStep) {
+          setStep(isCoreBackReliefFastLane ? 3 : 4);
+        } else {
+          setStep(5);
+        }
+        return;
+      }
+
       const selectedMuscle = mapTargetToApi(target || 'full_body');
       const selectedEquipment = isCoreBackReliefFastLane ? ['bodyweight'] : equipment.length > 0 ? equipment : ['bodyweight'];
       const durationMinutes = parseInt(time || '10', 10);
       const workoutStyle = isCoreBackReliefFastLane ? 'mobility' : style || 'strength';
       const difficultyLevel = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
-      const requestUserId = user?.id;
-      if (!requestUserId) {
-        throw new Error('Sign in is required to generate a workout.');
-      }
       const requestBody: Record<string, unknown> = {
         target_area: selectedMuscle,
         equipment_selected: selectedEquipment,
@@ -1114,26 +1132,33 @@ export default function GenerateWorkoutScreen() {
     const routeDifficultyLevel = difficulty === 'easy' || difficulty === 'hard' ? difficulty : 'medium';
 
     // Map API exercise shape → WorkoutExerciseItem (sets/reps are strings from API)
-    const mappedExercises = generatedWorkout.exercises.map((ex: any) => ({
-      exercise_id: ex.exercise_id ?? '',
-      name: ex.name,
-      sets: parseInt(ex.sets, 10) || 3,
-      reps: parseInt(ex.reps, 10) || 10,
-      sets_assigned: ex.sets_assigned ?? ex.sets ?? 3,
-      reps_assigned: ex.reps_assigned ?? ex.reps ?? 10,
-      instruction_text: ex.instruction_text ?? ex.instruction ?? '',
-      video_url: ex.video_url ?? '',
-      thumbnail_url: ex.thumbnail_url ?? '',
-      equipment_type: ex.equipment_type ?? undefined,
-      target_muscle: ex.target_muscle ?? undefined,
-      movement_type: ex.movement_type ?? inferMovementType(ex.reps),
-      repsRaw: String(ex.reps ?? ''),
-      rest:
-        typeof ex.rest_seconds === 'number'
-          ? ex.rest_seconds
-          : computeRestSecondsForSnapshot(routeWorkoutStyle, routeDifficultyLevel),
-      equipmentTag: ex.equipment_type ?? undefined,
-    }));
+    const mappedExercises = generatedWorkout.exercises.map((ex: any) =>
+      enrichExerciseWithSmartRest(
+        {
+          exercise_id: ex.exercise_id ?? '',
+          name: ex.name,
+          sets: parseInt(ex.sets, 10) || 3,
+          reps: parseInt(ex.reps, 10) || 10,
+          sets_assigned: ex.sets_assigned ?? ex.sets ?? 3,
+          reps_assigned: ex.reps_assigned ?? ex.reps ?? 10,
+          instruction_text: ex.instruction_text ?? ex.instruction ?? '',
+          video_url: ex.video_url ?? '',
+          thumbnail_url: ex.thumbnail_url ?? '',
+          equipment_type: ex.equipment_type ?? undefined,
+          target_muscle: ex.target_muscle ?? undefined,
+          category: ex.category ?? undefined,
+          movement_type: ex.movement_type ?? inferMovementType(ex.reps),
+          repsRaw: String(ex.reps ?? ''),
+          rest:
+            typeof ex.rest_seconds === 'number'
+              ? ex.rest_seconds
+              : computeRestSecondsForSnapshot(routeWorkoutStyle, routeDifficultyLevel),
+          equipmentTag: ex.equipment_type ?? undefined,
+        } satisfies WorkoutExerciseItem,
+        routeWorkoutStyle,
+        routeDifficultyLevel,
+      ),
+    );
 
     router.push({
       pathname: '/workout-in-progress',

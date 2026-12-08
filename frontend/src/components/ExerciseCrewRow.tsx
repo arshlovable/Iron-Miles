@@ -1,5 +1,19 @@
-import React from 'react';
-import { View, Text, StyleSheet, Image, ImageSourcePropType } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Image,
+  ImageSourcePropType,
+  Pressable,
+} from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  connectUrlForCrewName,
+  getCrewConnectUrls,
+  openCrewConnectUrl,
+  type CrewConnectUrls,
+} from '../lib/crewConnect';
 
 const C = {
   gold: '#E0C27C',
@@ -7,6 +21,7 @@ const C = {
   white: '#FFFFFF',
   borderSubtle: '#2A2820',
   surfaceEl: '#1C1A17',
+  green: '#27503B',
 };
 
 type ImageCrop = {
@@ -30,7 +45,7 @@ const IRON_MILES_CREW: CrewMember[] = [
   },
   {
     name: 'Kevin Hamid',
-    role: 'Trainer · Co-founder',
+    role: 'Trainer · Fitness Contributor',
     image: require('../../assets/crew/kevin-hamid.png'),
     crop: { scale: 1.28, offsetY: -11 },
   },
@@ -42,14 +57,21 @@ type ExerciseCrewRowProps = {
 
 const HEADSHOT_SIZE = 54;
 
-function CrewProfile({ name, role, image, crop }: CrewMember) {
+function CrewProfile({
+  name,
+  role,
+  image,
+  crop,
+  connectUrl,
+}: CrewMember & { connectUrl: string | null }) {
   const scale = crop?.scale ?? 1;
   const offsetY = crop?.offsetY ?? 0;
   const imageSize = HEADSHOT_SIZE * scale;
   const inset = (HEADSHOT_SIZE - imageSize) / 2;
+  const canConnect = connectUrl != null;
 
-  return (
-    <View style={s.profile}>
+  const body = (
+    <>
       {image ? (
         <View style={s.headshotClip}>
           <Image
@@ -69,17 +91,59 @@ function CrewProfile({ name, role, image, crop }: CrewMember) {
       )}
       <Text style={s.name}>{name}</Text>
       <Text style={s.role}>({role})</Text>
-    </View>
+      {canConnect ? (
+        <View style={s.connectRow}>
+          <Text style={s.connectText}>
+            {name === 'Kevin Hamid' ? 'Train With Him' : 'Connect'}
+          </Text>
+          <MaterialCommunityIcons name="open-in-new" size={12} color={C.green} />
+        </View>
+      ) : null}
+    </>
   );
+
+  if (canConnect) {
+    return (
+      <Pressable
+        style={s.profile}
+        onPress={() => openCrewConnectUrl(connectUrl)}
+        accessibilityRole="link"
+        accessibilityLabel={`Connect with ${name}`}
+      >
+        {body}
+      </Pressable>
+    );
+  }
+
+  return <View style={s.profile}>{body}</View>;
 }
 
 export default function ExerciseCrewRow({ members = IRON_MILES_CREW }: ExerciseCrewRowProps) {
+  const [urls, setUrls] = useState<CrewConnectUrls>({
+    arshmitProfileUrl: null,
+    kevinProfileUrl: null,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void getCrewConnectUrls().then((next) => {
+      if (!cancelled) setUrls(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <View style={s.container}>
       <Text style={s.header}>THE CREW</Text>
       <View style={s.row}>
         {members.map((member) => (
-          <CrewProfile key={member.name} {...member} />
+          <CrewProfile
+            key={member.name}
+            {...member}
+            connectUrl={connectUrlForCrewName(member.name, urls)}
+          />
         ))}
       </View>
     </View>
@@ -139,5 +203,16 @@ const s = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
     textAlign: 'center',
+  },
+  connectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
+  connectText: {
+    color: C.green,
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

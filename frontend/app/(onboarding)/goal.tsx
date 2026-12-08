@@ -68,8 +68,8 @@ export default function GoalScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={s.stepLabel}>STEP 1 OF 4</Text>
-        <Text style={s.title}>What's Your Goal?</Text>
-        <Text style={s.subtitle}>We'll build your workouts around this.</Text>
+        <Text style={s.title}>{"What's Your Goal?"}</Text>
+        <Text style={s.subtitle}>{"We'll build your workouts around this."}</Text>
 
         <View style={s.optionsWrap}>
           {ONBOARDING_GOAL_OPTIONS.map((opt) => {

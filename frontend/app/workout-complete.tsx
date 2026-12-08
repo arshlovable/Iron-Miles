@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { useLocalSearchParams, router } from 'expo-router';
 import WorkoutComplete from '../src/components/WorkoutComplete';
 import { supabase } from '../src/lib/supabase';
 import { useAuth } from '../src/context/AuthContext';
+import { presentPaywallAfterWorkoutComplete } from '../src/lib/revenueCat';
 
 export default function WorkoutCompleteRoute() {
   const { user } = useAuth();
@@ -30,6 +32,15 @@ export default function WorkoutCompleteRoute() {
     workoutStyle: string;
     difficultyLevel: string;
   }>();
+
+  // First finished workout (and later completes while not Pro): show Iron Miles Pro paywall.
+  useEffect(() => {
+    if (!user?.id) return;
+    const timer = setTimeout(() => {
+      void presentPaywallAfterWorkoutComplete(user.id);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [user?.id]);
 
   const handleHammerDown = async () => {
     const wid = generatedWorkoutId as string;

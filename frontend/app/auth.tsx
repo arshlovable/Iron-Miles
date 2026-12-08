@@ -105,7 +105,8 @@ export default function AuthScreen() {
             <Text style={s.subtitle}>
               We sent a confirmation link to{'\n'}
               <Text style={{ color: C.gold }}>{email}</Text>
-              {'\n\n'}Click the link to activate your account and you'll be taken straight into Iron Miles.
+              {'\n\n'}
+              {"Click the link to activate your account and you'll be taken straight into Iron Miles."}
             </Text>
           </View>
 

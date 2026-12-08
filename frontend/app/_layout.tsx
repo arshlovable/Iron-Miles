@@ -1,19 +1,51 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { OnboardingProvider, useOnboarding } from '../src/context/OnboardingContext';
 import { useOneSignal } from '../src/lib/useOneSignal';
+import { useRevenueCat } from '../src/lib/useRevenueCat';
+
+/** Matches native splash background — what users actually see while JS boots. */
+const SPLASH_BG = '#1A1A1A';
+
+// Keep the native splash up until AuthGate is ready to show the branded JS splash
+// (or the real app). Prevents a blank flash between native hide and first paint.
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+function BrandSplash() {
+  return (
+    <View style={styles.splashRoot} accessibilityLabel="Iron Miles">
+      <Image
+        source={require('../images/splash-icon.png')}
+        style={styles.splashLogo}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
 
 function AuthGate() {
   const { session, loading } = useAuth();
   const { onboardingComplete, onboardingLoading } = useOnboarding();
   const router = useRouter();
   const segments = useSegments();
+  useRevenueCat();
+
+  const bootstrapping = loading || onboardingLoading;
+
+  // Reveal the large JS branded splash as soon as it can paint. Leaving the
+  // native splash up until auth finishes would skip BrandSplash entirely
+  // (tiny Android 12 icon → app), which is the bug we are fixing.
+  useEffect(() => {
+    void SplashScreen.hideAsync().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
-    if (loading || onboardingLoading) return;
+    if (bootstrapping) return;
 
     const isOnboardingRoute = segments[0] === '(onboarding)';
     const isAuthRoute = segments[0] === 'auth';
@@ -35,14 +67,10 @@ function AuthGate() {
       router.replace('/auth');
       return;
     }
-  }, [loading, onboardingLoading, router, segments, session, onboardingComplete]);
+  }, [bootstrapping, router, segments, session, onboardingComplete]);
 
-  if (loading || onboardingLoading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#080808', alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color="#D4A843" />
-      </View>
-    );
+  if (bootstrapping) {
+    return <BrandSplash />;
   }
 
   return (
@@ -72,6 +100,7 @@ function AuthGate() {
           }}
         />
         <Stack.Screen name="driver-profile" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="delete-account" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="achievements" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="workout-log" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="route-metrics" options={{ animation: 'slide_from_right' }} />
@@ -94,6 +123,12 @@ function AuthGate() {
         />
         <Stack.Screen
           name="workout-category"
+          options={{
+            animation: 'slide_from_right',
+          }}
+        />
+        <Stack.Screen
+          name="trucker-stretches"
           options={{
             animation: 'slide_from_right',
           }}
@@ -132,3 +167,17 @@ export default function RootLayout() {
     </AuthProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  splashRoot: {
+    flex: 1,
+    backgroundColor: SPLASH_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splashLogo: {
+    width: '60%',
+    maxWidth: 320,
+    aspectRatio: 1,
+  },
+});

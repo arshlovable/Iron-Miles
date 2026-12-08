@@ -159,6 +159,33 @@ function CategoryGrid() {
   );
 }
 
+// ─── Trucker Stretches entry card ──────────────────────────────
+function TruckerStretchesCard() {
+  const router = useRouter();
+  return (
+    <View style={s.stretchSection}>
+      <TouchableOpacity
+        testID="trucker-stretches-card"
+        style={s.stretchCard}
+        activeOpacity={0.75}
+        onPress={() => router.push('/trucker-stretches')}
+        accessibilityRole="button"
+        accessibilityLabel="Trucker Stretches. Quick routines for long hauls."
+      >
+        <View style={s.stretchIconWrap}>
+          <MaterialCommunityIcons name="human-handsup" size={32} color={C.goldMid} />
+        </View>
+        <View style={s.stretchDivider} />
+        <View style={s.stretchTextWrap}>
+          <Text style={s.stretchTitle}>Trucker Stretches</Text>
+          <Text style={s.stretchSub}>Quick routines for long hauls</Text>
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={26} color={C.goldMid} />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function MySavedRuns() {
   const router = useRouter();
   const { user } = useAuth();
@@ -310,8 +337,11 @@ function RecentOrSuggestedWorkouts() {
   const sectionTitle = showRecent ? 'RECENT WORKOUTS' : 'SUGGESTED ROUTES';
 
   const goGenerate = useCallback(() => {
-    router.push('/generate-workout');
-  }, [router]);
+    void (async () => {
+      const { navigateToGenerateWorkoutIfAllowed } = await import('../../src/lib/premiumGates');
+      await navigateToGenerateWorkoutIfAllowed(router, user?.id);
+    })();
+  }, [router, user?.id]);
 
   return (
     <View style={[s.section, s.sectionRecent]}>
@@ -370,6 +400,7 @@ export default function WorkoutsScreen() {
       >
         <Header />
         <CategoryGrid />
+        <TruckerStretchesCard />
         <MySavedRuns />
         <RecentOrSuggestedWorkouts />
         <View style={{ height: 32 }} />
@@ -413,9 +444,28 @@ const s = StyleSheet.create({
   // Section
   section: { marginHorizontal: 14, marginBottom: 24 },
   sectionAfterHeader: { marginTop: 0 },
-  sectionCategories: { marginTop: 12 },
+  sectionCategories: { marginTop: 12, marginBottom: 22 },
   sectionRecent: { marginTop: 14 },
-  sectionSaved: { marginTop: 14 },
+  sectionSaved: { marginTop: 4 },
+
+  // Trucker Stretches entry card (compact, full-width; same radius/border language as other cards)
+  stretchSection: { marginHorizontal: 14, marginBottom: 28 },
+  stretchCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 72,
+    backgroundColor: '#141A16',
+    borderWidth: 1,
+    borderColor: C.borderSubtle,
+    borderRadius: 6,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+  },
+  stretchIconWrap: { width: 44, alignItems: 'center', justifyContent: 'center' },
+  stretchDivider: { width: 1, alignSelf: 'stretch', backgroundColor: C.borderSubtle, marginHorizontal: 14 },
+  stretchTextWrap: { flex: 1, paddingRight: 8 },
+  stretchTitle: { fontSize: 18, fontWeight: '800', color: C.goldMid, marginBottom: 3 },
+  stretchSub: { fontSize: 13, color: C.textSec },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -432,12 +482,12 @@ const s = StyleSheet.create({
   catGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
-    rowGap: 14,
+    gap: 16,
+    rowGap: 16,
     justifyContent: 'space-between',
   },
   catCard: {
-    width: '48%',
+    width: '47%',
     borderRadius: 6,
     borderWidth: 1,
     borderColor: C.borderSubtle,

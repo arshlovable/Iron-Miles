@@ -64,7 +64,7 @@ export default function TimeScreen() {
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         <Text style={s.stepLabel}>STEP 3 OF 4</Text>
         <Text style={s.title}>How Long Can You Train?</Text>
-        <Text style={s.subtitle}>We'll match workouts to your available time.</Text>
+        <Text style={s.subtitle}>{"We'll match workouts to your available time."}</Text>
 
         <View style={s.optionsWrap}>
           {OPTIONS.map((opt) => {

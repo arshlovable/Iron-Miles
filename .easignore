@@ -107,11 +107,32 @@ scripts/
 .cursor/
 .emergent/
 
-# Root package manifest (Expo app uses frontend/package.json)
-package.json
+# expo app root
 
-# Git metadata (local/non-VCS uploads only)
+
+# Required Expo/EAS project files
+
+!google-services.json
+!package.json
+!package-lock.json
+!app.json
+!app.config.js
+!eas.json
+
+# Local exercise MP4s stay on disk as a backup. Do not ship them in EAS archives.
+assets/exercise-videos/
+frontend/assets/exercise-videos/
+**/assets/exercise-videos/
+
+# Git metadata (local/non-VCS uploads only; bare `.git` required for EAS CLI removal)
+.git
 .git/
+**/.git/
 
-# --- Force-include files required for build but potentially gitignored ---
-!frontend/google-services.json
+# EAS diagnostic output (never nest prior inspect archives)
+inspect-output/
+inspect-output*/
+frontend/inspect-output/
+frontend/inspect-output*/
+**/inspect-output/
+**/inspect-output*/

@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "88c1170d-fc1a-4080-898f-2cf1980f0ec0"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.sharkforgestudio.ironmiles",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    }
+  }
+}

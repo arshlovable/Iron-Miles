@@ -15,7 +15,7 @@ import { supabase } from '../src/lib/supabase';
 import { useAuth } from '../src/context/AuthContext';
 import { PrimaryCtaPressable } from '../src/components/PrimaryCtaPressable';
 import { WorkoutExerciseItem } from '../src/components/WorkoutInProgress';
-import { computeRestSecondsForSnapshot } from '../src/lib/saved-workouts';
+import { enrichExerciseWithSmartRest } from '../src/lib/buildWorkoutExerciseRest';
 
 const C = {
   bg: '#0C0B09',
@@ -153,28 +153,31 @@ export default function WorkoutReadyScreen() {
         return;
       }
 
-      const rest = computeRestSecondsForSnapshot(style, diff);
-
       const mapped: WorkoutExerciseItem[] = joinedRows.map((row: any) => {
         const ex = row.exercises ?? {};
         const repsValue = String(row.reps_assigned ?? ex.reps_default ?? 10);
-        return {
-          exercise_id: ex.id ?? undefined,
-          name: ex.name ?? 'Exercise',
-          sets: Number(row.sets_assigned ?? ex.sets_default ?? 3),
-          reps: parseInt(repsValue, 10) || 10,
-          sets_assigned: row.sets_assigned ?? ex.sets_default ?? 3,
-          reps_assigned: row.reps_assigned ?? ex.reps_default ?? 10,
-          instruction_text: row.instruction_override ?? ex.instruction_text ?? '',
-          video_url: ex.video_url ?? '',
-          thumbnail_url: ex.thumbnail_url ?? '',
-          equipment_type: ex.equipment_type ?? undefined,
-          target_muscle: ex.target_muscle ?? undefined,
-          movement_type: inferMovementType(repsValue),
-          repsRaw: repsValue,
-          rest,
-          equipmentTag: ex.equipment_type ?? undefined,
-        };
+        return enrichExerciseWithSmartRest(
+          {
+            exercise_id: ex.id ?? undefined,
+            name: ex.name ?? 'Exercise',
+            sets: Number(row.sets_assigned ?? ex.sets_default ?? 3),
+            reps: parseInt(repsValue, 10) || 10,
+            sets_assigned: row.sets_assigned ?? ex.sets_default ?? 3,
+            reps_assigned: row.reps_assigned ?? ex.reps_default ?? 10,
+            instruction_text: row.instruction_override ?? ex.instruction_text ?? '',
+            video_url: ex.video_url ?? '',
+            thumbnail_url: ex.thumbnail_url ?? '',
+            equipment_type: ex.equipment_type ?? undefined,
+            target_muscle: ex.target_muscle ?? undefined,
+            category: ex.category ?? undefined,
+            movement_type: inferMovementType(repsValue),
+            repsRaw: repsValue,
+            rest: 60,
+            equipmentTag: ex.equipment_type ?? undefined,
+          },
+          style,
+          diff,
+        );
       });
 
       setWipPayload(mapped);

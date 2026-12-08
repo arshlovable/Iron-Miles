@@ -1,13 +1,8 @@
 import { supabase } from './supabase';
+import { computeSmartRestDuration } from './smartRestDuration';
 
-/** Mirrors restSecondsForStyle in generate-workout edge + workout-in-progress. */
-export function computeRestSecondsForSnapshot(workoutStyle: string | null | undefined, difficulty: string): number {
-  const s = (workoutStyle ?? 'strength').toLowerCase().trim();
-  const d = (difficulty ?? 'medium').toLowerCase().trim();
-  if (s === 'burn' || s === 'burn_calories') return d === 'easy' ? 15 : d === 'hard' ? 30 : 20;
-  if (s === 'mobility') return 0;
-  return d === 'hard' ? 45 : 60;
-}
+export { computeRestSecondsForSnapshot, computeSmartRestDuration, formatRestClock } from './smartRestDuration';
+export type { SmartRestInput, SmartRestResult } from './smartRestDuration';
 
 export type SaveWorkoutExerciseLine = {
   exercise_id: string;
@@ -282,8 +277,8 @@ export async function saveGeneratedWorkoutFromDb(
     return { error: lErr?.message ?? 'No exercises for this workout.' };
   }
 
-  const rest = computeRestSecondsForSnapshot(gw.workout_style as string | null, difficulty);
   const equipment = equipmentToStrings(gw.equipment_selected);
+  const workoutStyle = (gw.workout_style as string) ?? null;
 
   const exercises: SaveWorkoutExerciseLine[] = (lines as any[]).map((row) => {
     const ex = row.exercises;
@@ -293,7 +288,11 @@ export async function saveGeneratedWorkoutFromDb(
       order_index: row.exercise_order as number,
       sets: Number(row.sets_assigned ?? 3) || 3,
       reps: String(row.reps_assigned ?? '10'),
-      rest_seconds: rest,
+      rest_seconds: computeSmartRestDuration({
+        workoutStyle,
+        difficultyLevel: difficulty,
+        exercise_id: eid,
+      }).seconds,
       instruction_override: (row.instruction_override as string) ?? null,
     };
   }).filter((e) => e.exercise_id);

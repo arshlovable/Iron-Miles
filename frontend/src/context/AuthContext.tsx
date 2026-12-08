@@ -7,6 +7,7 @@ type Profile = {
   id: string;
   full_name: string | null;
   lifetime_iron_miles: number | null;
+  pro_override: boolean;
 };
 
 /** Returned by signUp when Supabase requires email confirmation before issuing a session. */
@@ -23,6 +24,8 @@ type AuthContextValue = {
   signUp: (firstName: string, email: string, password: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  /** Permanently deletes the account and all associated data (server-side). */
+  deleteAccount: () => Promise<{ success: true } | { success: false; message: string }>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -64,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, lifetime_iron_miles')
+      .select('id, full_name, lifetime_iron_miles, pro_override')
       .eq('id', activeUser.id)
       .maybeSingle();
 
@@ -74,7 +77,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setProfile(data ?? null);
+    const nextProfile = data
+      ? { ...data, pro_override: data.pro_override === true }
+      : null;
+    setProfile(nextProfile);
+
+    try {
+      const { syncProOverrideCache } = await import('../lib/proAccess');
+      syncProOverrideCache(activeUser.id, nextProfile?.pro_override);
+    } catch {
+      // ignore cache sync errors
+    }
   }, []); // stable — reads session via ref
 
   useEffect(() => {
@@ -101,6 +114,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) {
       setProfile(null);
+      void import('../lib/proAccess')
+        .then(({ clearProOverrideCache }) => clearProOverrideCache())
+        .catch(() => undefined);
       return;
     }
     ensureProfile(user)
@@ -154,10 +170,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    try {
+      const { clearProOverrideCache } = await import('../lib/proAccess');
+      clearProOverrideCache();
+    } catch {
+      // ignore cache clear errors
+    }
+    try {
+      const { resetRevenueCatUser } = await import('../lib/revenueCat');
+      await resetRevenueCatUser();
+    } catch {
+      // ignore RC logout errors
+    }
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     setProfile(null);
     setSession(null);
+  }, []);
+
+  const deleteAccount = useCallback(async (): Promise<
+    { success: true } | { success: false; message: string }
+  > => {
+    const { requestAccountDeletion, clearLocalAccountData } = await import('../lib/deleteAccount');
+    const result = await requestAccountDeletion();
+    if (!result.success) {
+      return result;
+    }
+
+    try {
+      const { clearProOverrideCache } = await import('../lib/proAccess');
+      clearProOverrideCache();
+    } catch {
+      // ignore cache clear errors
+    }
+    try {
+      const { resetRevenueCatUser } = await import('../lib/revenueCat');
+      await resetRevenueCatUser();
+    } catch {
+      // ignore RC logout errors — account is already deleted server-side
+    }
+    await clearLocalAccountData();
+
+    // The account is gone server-side; the local session is now invalid.
+    // Clear it directly rather than calling supabase.auth.signOut(), which
+    // would try (and fail) to revoke a session for a user that no longer exists.
+    setProfile(null);
+    setSession(null);
+
+    return { success: true };
   }, []);
 
   const value = useMemo(
@@ -170,8 +230,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       signOut,
       refreshProfile,
+      deleteAccount,
     }),
-    [loading, profile, refreshProfile, session, signIn, signOut, signUp, user]
+    [deleteAccount, loading, profile, refreshProfile, session, signIn, signOut, signUp, user]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -99,7 +99,7 @@ export default function EquipmentScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={s.stepLabel}>STEP 2 OF 4</Text>
-        <Text style={s.title}>What's In Your Cab?</Text>
+        <Text style={s.title}>{"What's In Your Cab?"}</Text>
         <Text style={s.subtitle}>Select all that you have. Bodyweight always applies.</Text>
 
         <View style={s.optionsWrap}>

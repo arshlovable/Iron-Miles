@@ -1,2 +1,62 @@
-# NOTE: EAS reads .easignore from the GIT REPOSITORY ROOT only (monorepo).
-# The active upload exclusions live in: ../.easignore
+# Used when EAS_NO_VCS=1 and EAS_PROJECT_ROOT points at frontend/.
+# EAS then packs this folder only (no repo-root .git).
+
+node_modules/
+.expo/
+.metro-cache/
+.cache/
+dist/
+web-build/
+.git/
+coverage/
+android/
+ios/
+.kotlin/
+app-example
+*.log
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+*.pem
+.env
+.env.*
+*.env
+.env*.local
+*.tsbuildinfo
+expo-env.d.ts
+google-service-account.json
+README.md
+
+# Required Expo/EAS project files
+!google-services.json
+!package.json
+!package-lock.json
+!app.json
+!app.config.js
+!eas.json
+
+# Local exercise MP4s stay on disk as a backup. Do not ship them in EAS archives.
+assets/exercise-videos/
+frontend/assets/exercise-videos/
+**/assets/exercise-videos/
+
+# Git metadata (bare `.git` required for EAS CLI removal)
+.git
+.git/
+**/.git/
+
+# EAS diagnostic output (never nest prior inspect archives)
+inspect-output/
+inspect-output*/
+**/inspect-output/
+**/inspect-output*/

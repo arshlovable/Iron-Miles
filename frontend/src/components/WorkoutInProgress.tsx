@@ -7,9 +7,26 @@ import {
   Modal,
   BackHandler,
   Platform,
+  Animated,
+  Easing,
+  Switch,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { formatRestClock } from '../lib/smartRestDuration';
+import { useTimestampRestTimer } from '../hooks/useTimestampRestTimer';
+import {
+  getRestTimerHapticsEnabled,
+  getRestTimerSoundEnabled,
+  setRestTimerHapticsEnabled,
+  setRestTimerSoundEnabled,
+} from '../lib/restTimerPreferences';
+import {
+  isReduceMotionEnabled,
+  playRestCompletionFeedback,
+  refreshReduceMotionFlag,
+  unloadRestChime,
+} from '../lib/restCompletionFeedback';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -29,12 +46,17 @@ export type WorkoutExerciseItem = {
   repsRaw?: string;
   rest: number; // seconds
   equipmentTag?: string;
+  movement_pattern?: string;
+  category?: string;
+  difficulty_level?: string;
+  rest_reason?: string;
 };
 
 export type WorkoutInProgressProps = {
   exercises: WorkoutExerciseItem[];
   workoutTitle: string;
   workoutStyle?: string; // 'strength' | 'burn' | 'mobility'
+  difficultyLevel?: string;
   onComplete: () => void;
   onExit: () => void;
   onViewDetails?: (exercise: WorkoutExerciseItem, index: number, total: number) => void;
@@ -82,6 +104,7 @@ export default function WorkoutInProgress({
   exercises,
   workoutTitle,
   workoutStyle,
+  difficultyLevel = 'medium',
   onComplete,
   onExit,
   onViewDetails,
@@ -95,12 +118,86 @@ export default function WorkoutInProgress({
   const [exerciseIndex, setExerciseIndex] = useState(0);
   const [currentSet, setCurrentSet] = useState(1);
   const [phase, setPhase] = useState<Phase>('active');
-  const [restSecondsLeft, setRestSecondsLeft] = useState(0);
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [restReason, setRestReason] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [hapticsEnabled, setHapticsEnabled] = useState(true);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const restTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const feedbackIndexRef = useRef(0);
+  const glowAnim = useRef(new Animated.Value(0)).current;
+  const glowLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const completionFiredRef = useRef(false);
+
+  const stopReadyPulse = useCallback(() => {
+    glowLoopRef.current?.stop();
+    glowLoopRef.current = null;
+    glowAnim.setValue(0);
+  }, [glowAnim]);
+
+  const handleRestTimerComplete = useCallback(() => {
+    if (completionFiredRef.current) return;
+    completionFiredRef.current = true;
+    void playRestCompletionFeedback();
+
+    glowLoopRef.current?.stop();
+    if (isReduceMotionEnabled()) {
+      // Static gold ready state, no pulse.
+      glowAnim.setValue(1);
+      return;
+    }
+    glowAnim.setValue(0.15);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowAnim, {
+          toValue: 1,
+          duration: 500,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: false,
+        }),
+        Animated.timing(glowAnim, {
+          toValue: 0.2,
+          duration: 500,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: false,
+        }),
+      ]),
+      { iterations: 3 },
+    );
+    glowLoopRef.current = loop;
+    loop.start(({ finished }) => {
+      if (finished) glowAnim.setValue(1);
+    });
+  }, [glowAnim]);
+
+  const {
+    remainingSec,
+    isRunning: restRunning,
+    isPaused: restPaused,
+    isComplete: restComplete,
+    start: startRestTimer,
+    pause: pauseRestTimer,
+    resume: resumeRestTimer,
+    addSeconds: addRestSeconds,
+    skip: skipRestTimer,
+    reset: resetRestTimer,
+  } = useTimestampRestTimer({ onComplete: handleRestTimerComplete });
+
+  // Hold countdown for timed stretches (mobility workouts only). Reuses the same timestamp-based
+  // timer hook; finishing a hold never advances the workout, the user still taps LOG SET.
+  const handleHoldComplete = useCallback(() => {
+    void playRestCompletionFeedback();
+  }, []);
+  const {
+    remainingSec: holdRemainingSec,
+    isRunning: holdRunning,
+    isPaused: holdPaused,
+    isComplete: holdComplete,
+    start: startHoldTimer,
+    pause: pauseHoldTimer,
+    resume: resumeHoldTimer,
+    reset: resetHoldTimer,
+  } = useTimestampRestTimer({ onComplete: handleHoldComplete });
 
   const current = exercises[exerciseIndex];
   const totalExercises = exercises.length;
@@ -109,11 +206,17 @@ export default function WorkoutInProgress({
 
   // ─── Cleanup timers on unmount ──────────────────────────────────────────────
   useEffect(() => {
+    void refreshReduceMotionFlag();
+    void (async () => {
+      setSoundEnabled(await getRestTimerSoundEnabled());
+      setHapticsEnabled(await getRestTimerHapticsEnabled());
+    })();
     return () => {
       if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
-      if (restTimer.current) clearInterval(restTimer.current);
+      stopReadyPulse();
+      void unloadRestChime();
     };
-  }, []);
+  }, [stopReadyPulse]);
 
   // ─── Android hardware back ──────────────────────────────────────────────────
   useEffect(() => {
@@ -125,29 +228,6 @@ export default function WorkoutInProgress({
     return () => sub.remove();
   }, []);
 
-  // ─── Rest timer ────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (phase !== 'resting') {
-      if (restTimer.current) clearInterval(restTimer.current);
-      return;
-    }
-    // Mobility workouts use manual tap to advance — no auto countdown.
-    if (isMobility) return;
-    restTimer.current = setInterval(() => {
-      setRestSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(restTimer.current!);
-          startNextSetFromRest();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => {
-      if (restTimer.current) clearInterval(restTimer.current);
-    };
-  }, [phase, isMobility]);
-
   // ─── Feedback helper ────────────────────────────────────────────────────────
   const showFeedback = useCallback((msg: string) => {
     if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
@@ -157,13 +237,18 @@ export default function WorkoutInProgress({
 
   // ─── LOG SET ────────────────────────────────────────────────────────────────
   const handleLogSet = () => {
+    resetHoldTimer();
     showFeedback(SET_FEEDBACK[0]);
     if (!lastSet) {
-      // more sets — go to rest.
-      // Mobility: rest=0 signals no-timer; countdown useEffect guards against isMobility.
-      const restSecs = isMobility ? 0 : (current.rest > 0 ? current.rest : 30);
-      setRestSecondsLeft(restSecs);
+      completionFiredRef.current = false;
+      stopReadyPulse();
+      const restSecs = Math.max(0, current.rest);
+      setRestReason(current.rest_reason ?? null);
       setPhase('resting');
+      resetRestTimer();
+      if (!isMobility && restSecs > 0) {
+        startRestTimer(restSecs);
+      }
     } else if (!lastExercise) {
       // last set of this exercise, but more exercises remain
       setPhase('transitioning');
@@ -175,13 +260,29 @@ export default function WorkoutInProgress({
 
   // ─── Start next set from REST phase ─────────────────────────────────────────
   const startNextSetFromRest = useCallback(() => {
-    if (restTimer.current) clearInterval(restTimer.current);
+    skipRestTimer();
+    resetRestTimer();
+    completionFiredRef.current = false;
+    stopReadyPulse();
     setCurrentSet((s) => s + 1);
     setPhase('active');
-  }, []);
+  }, [resetRestTimer, skipRestTimer, stopReadyPulse]);
+
+  // Adding time after rest has finished starts a fresh rest of that length and clears READY.
+  const extendRest = (extraSec: number) => {
+    if (restComplete) {
+      completionFiredRef.current = false;
+      stopReadyPulse();
+      resetRestTimer();
+      startRestTimer(extraSec);
+      return;
+    }
+    addRestSeconds(extraSec);
+  };
 
   // ─── Start next exercise from TRANSITIONING phase ────────────────────────────
   const handleStartNextExercise = () => {
+    resetHoldTimer();
     setExerciseIndex((i) => i + 1);
     setCurrentSet(1);
     setPhase('active');
@@ -198,7 +299,11 @@ export default function WorkoutInProgress({
   // ─── Derived display ─────────────────────────────────────────────────────────
   const nextExercise = !lastExercise ? exercises[exerciseIndex + 1] : null;
   const movementType = current.movement_type ?? inferMovementType(current.repsRaw ?? current.reps);
-  const unitLabel = movementType === 'time' ? 'SECONDS' : 'REPS';
+  const perSide = /per side|each side|each leg|per leg/i.test(String(current.repsRaw ?? ''));
+  const eachWay = /each way/i.test(String(current.repsRaw ?? ''));
+  const unitBase = movementType === 'time' ? 'SECONDS' : 'REPS';
+  const unitLabel = perSide ? `${unitBase} · PER SIDE` : eachWay ? `${unitBase} · EACH WAY` : unitBase;
+  const holdEnabled = isMobility && movementType === 'time' && current.reps > 0;
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
@@ -251,22 +356,150 @@ export default function WorkoutInProgress({
             <Text style={s.repTotal}>{current.reps}</Text>
           </View>
           <Text style={s.repUnit}>{unitLabel}</Text>
+          {holdEnabled ? (
+            <View style={s.holdWrap}>
+              {holdRunning || holdPaused || holdComplete ? (
+                <Text
+                  style={[s.holdTime, holdComplete && s.holdTimeDone]}
+                  accessibilityLiveRegion="polite"
+                >
+                  {holdComplete ? 'HOLD COMPLETE' : formatRestClock(holdRemainingSec)}
+                </Text>
+              ) : null}
+              <TouchableOpacity
+                style={s.holdBtn}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  holdRunning ? 'Pause hold timer' : holdPaused ? 'Resume hold timer' : 'Start hold timer'
+                }
+                onPress={() => {
+                  if (holdRunning) pauseHoldTimer();
+                  else if (holdPaused) resumeHoldTimer();
+                  else startHoldTimer(current.reps);
+                }}
+              >
+                <Text style={s.holdBtnText}>
+                  {holdRunning
+                    ? 'PAUSE'
+                    : holdPaused
+                      ? 'RESUME'
+                      : holdComplete
+                        ? perSide
+                          ? 'HOLD OTHER SIDE'
+                          : 'HOLD AGAIN'
+                        : `START ${current.reps}s HOLD`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           <Text style={s.feedbackText}>{feedback ?? ' '}</Text>
         </View>
       )}
 
       {/* ── REST STOP / NEXT STRETCH phase ───────────────────────────────────── */}
       {phase === 'resting' && (
-        <View style={[s.centerArea, { paddingBottom: insets.bottom + 120 }]}>
+        <View style={[s.centerArea, { paddingBottom: insets.bottom + 188 }]}>
           <Text style={s.phaseHeading}>
-            {isMobility ? 'NEXT STRETCH' : isBurn ? 'QUICK RESET' : 'RECOVERY'}
+            {isMobility ? 'NEXT ROUND' : isBurn ? 'QUICK RESET' : 'RECOVERY'}
           </Text>
-          {!isMobility && (
-            <Text style={s.restTimer}>{restSecondsLeft}</Text>
-          )}
-          <Text style={s.restSubtext}>
-            {isMobility ? 'Transition smoothly into the next stretch.' : REST_FEEDBACK}
-          </Text>
+          {!isMobility && restComplete ? (
+            <Animated.View
+              style={[
+                s.readyCard,
+                {
+                  borderColor: glowAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['rgba(212,168,67,0.45)', 'rgba(255,215,0,1)'],
+                  }),
+                  shadowOpacity: glowAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.25, 0.95],
+                  }),
+                },
+              ]}
+              accessibilityRole="text"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel="Rest complete. Next set ready."
+            >
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  s.readyGlow,
+                  {
+                    opacity: glowAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.12, 0.55],
+                    }),
+                  },
+                ]}
+              />
+              <Text style={s.readyTitle}>REST COMPLETE</Text>
+              <Text style={s.readySub}>NEXT SET READY</Text>
+            </Animated.View>
+          ) : !isMobility ? (
+            <View style={s.restTimerGlowWrap}>
+              <Text style={s.restTimer}>{formatRestClock(remainingSec)}</Text>
+            </View>
+          ) : null}
+          {!restComplete && restReason ? <Text style={s.restReasonText}>{restReason}</Text> : null}
+          {!restComplete ? (
+            <Text style={s.restSubtext}>
+              {isMobility ? 'Breathe, ease out, then go again.' : REST_FEEDBACK}
+            </Text>
+          ) : null}
+          {!isMobility ? (
+            <View style={s.restControlRow}>
+              {restRunning ? (
+                <TouchableOpacity style={s.restChipBtn} onPress={pauseRestTimer} activeOpacity={0.8}>
+                  <Text style={s.restChipText}>Pause</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={s.restChipBtn}
+                  onPress={() => (restPaused || remainingSec > 0 ? resumeRestTimer() : startRestTimer(current.rest))}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.restChipText}>{restPaused ? 'Resume' : 'Start'}</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity style={s.restChipBtn} onPress={() => extendRest(15)} activeOpacity={0.8}>
+                <Text style={s.restChipText}>+15s</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.restChipBtn} onPress={() => extendRest(30)} activeOpacity={0.8}>
+                <Text style={s.restChipText}>+30s</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.restChipBtn} onPress={startNextSetFromRest} activeOpacity={0.8}>
+                <Text style={s.restChipText}>Skip</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          <View style={s.feedbackPrefRow}>
+            <View style={s.feedbackPrefItem}>
+              <Text style={s.feedbackPrefLabel}>Sound</Text>
+              <Switch
+                value={soundEnabled}
+                onValueChange={(v) => {
+                  setSoundEnabled(v);
+                  void setRestTimerSoundEnabled(v);
+                }}
+                thumbColor={soundEnabled ? C.goldMid : '#6A6358'}
+                trackColor={{ false: '#3A372F', true: '#5A4820' }}
+              />
+            </View>
+            <View style={s.feedbackPrefItem}>
+              <Text style={s.feedbackPrefLabel}>Haptics</Text>
+              <Switch
+                value={hapticsEnabled}
+                onValueChange={(v) => {
+                  setHapticsEnabled(v);
+                  void setRestTimerHapticsEnabled(v);
+                }}
+                thumbColor={hapticsEnabled ? C.goldMid : '#6A6358'}
+                trackColor={{ false: '#3A372F', true: '#5A4820' }}
+              />
+            </View>
+          </View>
         </View>
       )}
 
@@ -289,9 +522,13 @@ export default function WorkoutInProgress({
         )}
 
         {phase === 'resting' && (
-          <TouchableOpacity style={s.primaryBtn} onPress={startNextSetFromRest} activeOpacity={0.85}>
-            <Text style={s.primaryBtnText}>
-              {isMobility ? 'ON TO THE NEXT STRETCH' : 'START NEXT SET'}
+          <TouchableOpacity
+            style={[s.primaryBtn, restComplete && !isMobility && s.primaryBtnReady]}
+            onPress={startNextSetFromRest}
+            activeOpacity={0.85}
+          >
+            <Text style={[s.primaryBtnText, restComplete && !isMobility && s.primaryBtnTextReady]}>
+              {isMobility ? 'START NEXT ROUND' : 'START NEXT SET'}
             </Text>
           </TouchableOpacity>
         )}
@@ -443,6 +680,33 @@ const s = StyleSheet.create({
     marginTop: 2,
   },
 
+  holdWrap: { alignItems: 'center', gap: 10, marginTop: 14 },
+  holdTime: {
+    color: C.goldBright,
+    fontSize: 44,
+    fontWeight: '900',
+    letterSpacing: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  holdTimeDone: { color: C.gold, fontSize: 22, letterSpacing: 2 },
+  holdBtn: {
+    minHeight: 52,
+    minWidth: 220,
+    paddingHorizontal: 24,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: C.borderGold,
+    backgroundColor: 'rgba(92, 74, 26, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  holdBtnText: {
+    color: C.gold,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+
   feedbackText: {
     color: C.goldDark,
     fontSize: 16,
@@ -458,11 +722,99 @@ const s = StyleSheet.create({
     letterSpacing: 4,
     marginBottom: 20,
   },
+  restTimerGlowWrap: {
+    borderWidth: 2,
+    borderRadius: 18,
+    borderColor: 'rgba(212,168,67,0.25)',
+    paddingHorizontal: 22,
+    paddingVertical: 8,
+    marginBottom: 6,
+  },
+  readyCard: {
+    borderWidth: 3,
+    borderRadius: 16,
+    paddingVertical: 22,
+    paddingHorizontal: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 280,
+    overflow: 'hidden',
+    backgroundColor: '#1A160C',
+    shadowColor: C.goldBright,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+    marginBottom: 8,
+  },
+  readyGlow: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255, 215, 0, 0.55)',
+  },
+  readyTitle: {
+    color: C.goldBright,
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+    textAlign: 'center',
+  },
+  readySub: {
+    color: C.offWhite,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: 2.2,
+    marginTop: 8,
+    textAlign: 'center',
+  },
   restTimer: {
     color: C.goldBright,
-    fontSize: 96,
+    fontSize: 72,
     fontWeight: '900',
-    lineHeight: 100,
+    lineHeight: 78,
+    fontVariant: ['tabular-nums'],
+  },
+  restReasonText: {
+    color: C.textSec,
+    fontSize: 14,
+    letterSpacing: 0.4,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  restControlRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
+  restChipBtn: {
+    borderWidth: 1,
+    borderColor: C.borderGold,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: C.surface,
+  },
+  restChipText: {
+    color: C.offWhite,
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  feedbackPrefRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 20,
+    marginTop: 16,
+  },
+  feedbackPrefItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  feedbackPrefLabel: {
+    color: C.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
   },
   restSubtext: {
     color: C.textSec,
@@ -494,11 +846,17 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  primaryBtnReady: {
+    backgroundColor: C.goldMid,
+  },
   primaryBtnText: {
     color: C.goldBright,
     fontSize: 24,
     fontWeight: '900',
     letterSpacing: 2.5,
+  },
+  primaryBtnTextReady: {
+    color: C.bg,
   },
 
   modalOverlay: {

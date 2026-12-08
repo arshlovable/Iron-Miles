@@ -19,9 +19,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../src/context/AuthContext';
+import { FuelRhythmCard } from '../../src/components/FuelRhythmCard';
+import { FuelRhythmModal } from '../../src/components/FuelRhythmModal';
+import { useFuelRhythm } from '../../src/hooks/useFuelRhythm';
 import {
   DAILY_MEAL_TARGET,
+  FUEL_DAILY_MILE_BONUS,
   buildFuelLogDisplayRows,
+  claimFuelDailyMiles,
   computeFuelLevel,
   computeMealEquivalentTotal,
   countMealsAndSnacks,
@@ -156,7 +161,7 @@ function FuelGaugeCard({
   return (
     <View style={s.gaugeCard}>
       <View style={s.gaugeTopRow}>
-        <Text style={s.sectionLabel}>TODAY'S FUEL</Text>
+        <Text style={s.sectionLabel}>{"TODAY'S FUEL"}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="What is today’s fuel gauge?"
@@ -170,7 +175,7 @@ function FuelGaugeCard({
           style={({ pressed }) => [s.whatsThis, pressed && s.whatsThisPressed]}
         >
           <MaterialCommunityIcons name="information-outline" size={15} color={C.goldMid} />
-          <Text style={s.whatsThisText}>What's this?!</Text>
+          <Text style={s.whatsThisText}>{"What's this?!"}</Text>
         </Pressable>
       </View>
       {whatsThisOpen ? (
@@ -401,7 +406,7 @@ function TodaysLog({
   return (
     <View style={s.section}>
       <View style={s.logHeaderRow}>
-        <Text style={[s.sectionLabel, s.sectionLabelLog]}>TODAY'S LOG</Text>
+        <Text style={[s.sectionLabel, s.sectionLabelLog]}>{"TODAY'S LOG"}</Text>
       </View>
 
       {loading ? (
@@ -669,7 +674,8 @@ function FuelLogPickerModal({
 }
 
 export default function FuelScreen() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, refreshProfile } = useAuth();
+  const [milesBonus, setMilesBonus] = useState<number | null>(null);
   const [logs, setLogs] = useState<FuelLogRow[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState<string | null>(null);
@@ -679,9 +685,35 @@ export default function FuelScreen() {
   const [logPicker, setLogPicker] = useState<LogPickerMode | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeSuccess, setRemoveSuccess] = useState(false);
+  const fuelBonusClaimedRef = useRef(false);
+
+  const showFuelMilesBonus = useCallback(
+    (miles: number) => {
+      setMilesBonus(miles);
+      setTimeout(() => setMilesBonus(null), 4000);
+      Alert.alert('Tank full!', `+${miles} Iron Miles added to your total.`);
+      void refreshProfile();
+    },
+    [refreshProfile]
+  );
+
+  const tryClaimFuelDailyMiles = useCallback(
+    async (mealEquivalent: number) => {
+      if (!user?.id || fuelBonusClaimedRef.current) return;
+      if (mealEquivalent < DAILY_MEAL_TARGET) return;
+      const bonus = await claimFuelDailyMiles();
+      if (bonus.awarded) {
+        fuelBonusClaimedRef.current = true;
+        showFuelMilesBonus(bonus.miles > 0 ? bonus.miles : FUEL_DAILY_MILE_BONUS);
+      } else if (bonus.reason === 'already_awarded') {
+        fuelBonusClaimedRef.current = true;
+      }
+    },
+    [user?.id, showFuelMilesBonus]
+  );
 
   const loadFuelLogs = useCallback(
-    async (opts?: { withSpinner?: boolean }) => {
+    async (opts?: { withSpinner?: boolean; claimBonus?: boolean }) => {
       const withSpinner = opts?.withSpinner === true;
       if (!user?.id) {
         setLogs([]);
@@ -698,13 +730,21 @@ export default function FuelScreen() {
       }
       setLogs(data);
       setLogsError(null);
+      if (opts?.claimBonus !== false) {
+        const { meals, snacks } = countMealsAndSnacks(data);
+        void tryClaimFuelDailyMiles(computeMealEquivalentTotal(meals, snacks));
+      }
     },
-    [user?.id]
+    [user?.id, tryClaimFuelDailyMiles]
   );
 
   useEffect(() => {
+    fuelBonusClaimedRef.current = false;
+  }, [user?.id]);
+
+  useEffect(() => {
     if (authLoading) return;
-    void loadFuelLogs({ withSpinner: true });
+    void loadFuelLogs({ withSpinner: true, claimBonus: true });
   }, [authLoading, user?.id, loadFuelLogs]);
 
   useEffect(() => {
@@ -742,6 +782,17 @@ export default function FuelScreen() {
   );
 
   const actionsDisabled = !user?.id || actionBusy || logPicker !== null || removingId !== null;
+
+  // Fuel Rhythm: derived from the same logs (today = live `logs`; prior days = one lightweight query).
+  const [rhythmOpen, setRhythmOpen] = useState(false);
+  const openRhythm = useCallback(() => setRhythmOpen(true), []);
+  const closeRhythm = useCallback(() => setRhythmOpen(false), []);
+  const {
+    summary: rhythm,
+    ready: rhythmReady,
+    error: rhythmError,
+    reload: reloadRhythm,
+  } = useFuelRhythm({ userId: user?.id, accountCreatedAt: user?.created_at, liveLogs: logs });
 
   const closePicker = useCallback(() => setLogPicker(null), []);
 
@@ -787,6 +838,12 @@ export default function FuelScreen() {
     async (logType: LogPickerMode, foodId: string | null) => {
       if (!user?.id || actionBusy) return;
       setActionBusy(true);
+      const { ensureFuelLogAllowed } = await import('../../src/lib/premiumGates');
+      const allowed = await ensureFuelLogAllowed(user.id);
+      if (!allowed) {
+        setActionBusy(false);
+        return;
+      }
       const { error } = await insertFuelLog(user.id, logType, foodId);
       if (error) {
         console.error('[Fuel] log failed:', error);
@@ -796,11 +853,12 @@ export default function FuelScreen() {
       } else {
         setLogsError(null);
         setLogPicker(null);
-        await loadFuelLogs({ withSpinner: false });
+        // Reloads today's logs and claims the +25 bonus if gauge >= 4.
+        await loadFuelLogs({ withSpinner: false, claimBonus: true });
       }
       setActionBusy(false);
     },
-    [user?.id, loadFuelLogs]
+    [user?.id, loadFuelLogs, actionBusy]
   );
 
   const handleOpenMealPicker = useCallback(() => setLogPicker('meal'), []);
@@ -828,7 +886,15 @@ export default function FuelScreen() {
         ) : null}
         {logsError ? <Text style={s.errorBanner}>{logsError}</Text> : null}
         {removeSuccess ? <Text style={s.successBanner}>Entry removed</Text> : null}
+        {milesBonus ? <Text style={s.successBanner}>Tank full! +{milesBonus} Iron Miles</Text> : null}
         <FuelGaugeCard mealsCompleted={mealsCompleted} snacksToday={snacksToday} fuelLevel={fuelLevel} />
+        {user?.id ? (
+          <FuelRhythmCard
+            daysOnTarget={rhythm && rhythmReady ? rhythm.daysOnTarget : null}
+            totalDays={rhythm?.totalDays}
+            onPress={openRhythm}
+          />
+        ) : null}
         <MealTargetCard mealsCompleted={mealsCompleted} />
         <QuickActions
           onAddMeal={handleOpenMealPicker}
@@ -843,6 +909,14 @@ export default function FuelScreen() {
         />
         <View style={{ height: 20 }} />
       </ScrollView>
+      <FuelRhythmModal
+        visible={rhythmOpen}
+        onClose={closeRhythm}
+        summary={rhythm}
+        ready={rhythmReady}
+        error={rhythmError}
+        onRetry={reloadRhythm}
+      />
       <FuelLogPickerModal
         visible={logPicker !== null}
         mode={logPicker}

@@ -87,7 +87,7 @@ export default function ExerciseDetailScreen() {
   // Merge: DB row wins for instruction/video/target; params win for sets/reps/rest (session values)
   const name: string = dbRow?.name || base.name || 'Exercise';
   const localVideoAsset = getLocalVideoByName(name);
-  const videoUrl: string = dbRow?.video_url || base.video_url || '';
+  const videoUrl: string = String(dbRow?.video_url || base.video_url || '').trim();
   const thumbnailUrl: string = dbRow?.thumbnail_url || base.thumbnail_url || '';
   const equipmentType: string =
     dbRow?.equipment_type || base.equipment_type || 'Bodyweight';
